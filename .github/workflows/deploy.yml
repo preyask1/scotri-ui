@@ -1,0 +1,141 @@
+# scotri-ui: build every change; on main, build the image and deploy it to Azure Container Apps.
+# This file is the only copy. The full setup is in the Scotri engine's docs/azure/infra-handover.md
+# ("What is set on GitHub").
+#
+# Builds the web UI on every push and pull request; on main, builds the image in the registry and
+# points the `scotri-ui` container app at it. Same sign-in as the engine's workflow: the
+# `id-scotri-deploy` identity needs a federated credential for this repository, subject
+# `repo:<owner>/<this-repo>:environment:production`. Dormant until the repository variable
+# AZURE_CLIENT_ID is set.
+#
+# Repository variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP,
+# ACR_NAME; optional SCOTRI_UI_APP (default scotri-ui). Environment: `production`.
+#
+# Supply chain (as in the engine's workflow): actions pinned by commit SHA, the OIDC token
+# only for the deploy job, and only a commit already on main can be deployed through workflow_dispatch.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit, tag or branch to deploy (an earlier one rolls back)"
+        required: false
+        default: main
+
+permissions:
+  contents: read    # the default for every job; only `deploy` adds id-token
+
+concurrency:
+  group: deploy-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  REF: ${{ github.event.inputs.ref || github.sha }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.REF }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - name: Unit tests and stream contract test
+        # src/api/streaming.contract.test.ts reads a finished job over GET /v1/chat/{id}/stream on a
+        # staging Scotri API, so a change to the stream format fails the pull request that causes it. It
+        # costs no model credit. Set repository variables SCOTRI_CONTRACT_URL and SCOTRI_CONTRACT_JOB (a
+        # finished job's id) and secret SCOTRI_CONTRACT_TOKEN; until URL and JOB are set the test skips,
+        # as before. The runner must be able to reach that API, and pull requests from forks get no secrets.
+        env:
+          SCOTRI_CONTRACT_URL: ${{ vars.SCOTRI_CONTRACT_URL }}
+          SCOTRI_CONTRACT_TOKEN: ${{ secrets.SCOTRI_CONTRACT_TOKEN }}
+          SCOTRI_CONTRACT_JOB: ${{ vars.SCOTRI_CONTRACT_JOB }}
+        run: |
+          if [ -z "$SCOTRI_CONTRACT_URL" ] || [ -z "$SCOTRI_CONTRACT_JOB" ]; then
+            echo "::notice::Stream contract test skipped: set the SCOTRI_CONTRACT_URL and SCOTRI_CONTRACT_JOB repository variables and the SCOTRI_CONTRACT_TOKEN secret to run it."
+          fi
+          npm test
+      - name: Lint
+        run: npx oxlint --deny-warnings
+      - name: Audit runtime dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Type-check and build
+        run: npm run build
+      - name: Bundle size budget
+        run: npm run check:bundle
+      - name: Dev token guard
+        # The static dev sign-in token must never be compiled into the production bundle.
+        # grep exits 0 when it finds the name, so a match fails the build.
+        run: |
+          if grep -rn "VITE_DEV_AUTH_TOKEN" dist/; then
+            echo "::error::VITE_DEV_AUTH_TOKEN found in dist/: the dev token would ship in the production bundle."
+            exit 1
+          fi
+          echo "dist/ has no VITE_DEV_AUTH_TOKEN."
+
+  not-configured:
+    if: github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID == ''
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "::notice::Build passed. Not deployed - the AZURE_* repository variables aren't set yet."
+
+  deploy:
+    if: github.event_name != 'pull_request' && vars.AZURE_CLIENT_ID != ''
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      id-token: write   # Azure sign-in (OIDC); only this job needs it
+      contents: read
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      ACR: ${{ vars.ACR_NAME }}
+      UI_APP: ${{ vars.SCOTRI_UI_APP || 'scotri-ui' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.REF }}
+          fetch-depth: 0   # full history, so the next step can check the commit is on main
+      - name: Refuse a commit that isn't on main
+        # workflow_dispatch takes any ref; only one main already contains may reach production.
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$REF ($(git rev-parse HEAD)) is not on main; only a commit on main can be deployed."
+            exit 1
+          fi
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build the image in the registry and deploy it
+        run: |
+          SHA=$(git rev-parse HEAD)
+          # The registry's own address, not one built from its name: a registry with a domain-name-label
+          # scope has a hashed login server.
+          LOGIN_SERVER=$(az acr show --name "$ACR" --query loginServer --output tsv)
+          az acr build --registry "$ACR" --image "scotri-ui:$SHA" .
+          az containerapp update --name "$UI_APP" --resource-group "$RG" --image "$LOGIN_SERVER/scotri-ui:$SHA" --output none
+      - name: Wait for the new revision to come up
+        run: |
+          for i in $(seq 1 30); do
+            latest=$(az containerapp show -n "$UI_APP" -g "$RG" --query properties.latestRevisionName -o tsv)
+            ready=$(az containerapp show -n "$UI_APP" -g "$RG" --query properties.latestReadyRevisionName -o tsv)
+            [ -n "$latest" ] && [ "$latest" = "$ready" ] && { echo "UI revision $latest is ready"; exit 0; }
+            sleep 10
+          done
+          echo "::error::UI revision $latest didn't become ready within 5 minutes; the previous one is still serving."
+          exit 1

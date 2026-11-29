@@ -1,0 +1,147 @@
+# scotri-ui in its container (Dockerfile). The nginx image renders this at start with envsubst:
+# ${SCOTRI_API_URL} is the Scotri API's address inside the Container Apps environment, scheme and
+# host only, no path (e.g. https://<api-app>.internal.<domain>); 15-scotri-env.envsh enforces that.
+# nginx's own $variables are left alone.
+server {
+    listen 8080;
+    server_name _;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    # Security headers. nginx drops inherited add_header lines in any location that sets its own,
+    # so those locations include this file again. The CSP matches what the app loads: its own scripts,
+    # styles (inline style attributes are used) and fonts (self-hosted), same-origin API calls (including the session cookie),
+    # and images from this origin, data: or blob: only.
+    include /etc/nginx/scotri-security-headers.conf;
+
+    # Look the API's address up per request (container DNS, filled in by the image's entrypoint when
+    # NGINX_ENTRYPOINT_LOCAL_RESOLVERS is set), not once at start: otherwise nginx refuses to start
+    # whenever the API app isn't resolvable yet (first deploy, a revision swap) and the UI crash-loops.
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=30s ipv6=off;
+    set $scotri_api ${SCOTRI_API_URL};
+
+    # The browser only ever talks to this address; nginx forwards the API's paths, as the Vite dev
+    # server does locally (vite.config.ts), so Scotri's api.py needs no CORS.
+    # Live answers are Server-Sent Events: pass them through as they are written, not in buffered chunks.
+    location ~ ^/v1/(chat|engagements)/[^/]+/stream$ {
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 3700s;   # the API ends a connection after an hour and sends a keep-alive every 15 s
+    }
+
+    # Includes /v1/auth/* (login, logout, set-password, password, config): the session cookie travels both
+    # ways through here untouched (Set-Cookie and Origin are passed as they are), so sign-in works same-origin.
+    location ~ ^/(v1|health)(/|$) {
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        client_max_body_size 15m;   # uploads are multipart (UPLOAD_MAX_BYTES, 10 MB, plus form overhead): keep this above that limit if it is raised
+        proxy_read_timeout 120s;
+    }
+
+    # Scotri's admin panel: owned and served entirely by the API (services/app/admin_page.py), which
+    # sends the panel's own headers, a strict CSP with no 'unsafe-inline' included. nginx passes them
+    # through untouched: this location sets one header of its own (HSTS, which the API leaves to the edge),
+    # and that also stops the server-level UI headers from being added to the panel's. Changing the panel
+    # never needs a change here.
+    location ~ ^/admin(/|$) {
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        proxy_read_timeout 120s;
+    }
+
+    # The developer portal, the backend's other page. Its scripts are inline, hence 'unsafe-inline'; it
+    # gets a stricter policy than the UI otherwise: no framing, no other origin, no referrer, no caching.
+    location ~ ^/portal(/|$) {
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Cache-Control "no-store" always;
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        proxy_read_timeout 120s;
+    }
+
+    # The admin panel's Open items page (Scotri's /open-items): a data-free sign-in shell whose inline script
+    # fetches /v1/admin/open-items (admins only) and writes the page in place. That page has inline styles
+    # and scripts and loads Google Fonts, hence the font hosts.
+    location = /open-items {
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Cache-Control "no-store" always;
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_ssl_server_name on;
+        proxy_read_timeout 120s;
+    }
+
+    # The deployment's logo, which the API serves unauthenticated (its client profile): the UI's
+    # SCOTRI_UI_LOGO_URL can be /brand/logo and stay on this origin, so the CSP's img-src 'self' allows it.
+    location = /brand/logo {
+        include /etc/nginx/scotri-security-headers.conf;
+        proxy_pass $scotri_api;
+        proxy_set_header Host $proxy_host;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_read_timeout 30s;
+    }
+
+    # config.json is written at start-up into a directory only nginx can write, so the web root stays
+    # read-only.
+    location = /config.json {
+        include /etc/nginx/scotri-security-headers.conf;
+        alias /tmp/scotri/config.json;
+        add_header Cache-Control "no-cache";
+    }
+
+    # Hashed build assets never change under the same name.
+    location /assets/ {
+        include /etc/nginx/scotri-security-headers.conf;
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }
+
+    # The platform map (src/PlatformMapRoute.tsx) is the app's page too, but it writes Scotri's map into
+    # the document and runs the map's code from blob: URLs (src/platformMapHtml.ts), so this one address
+    # also allows blob: scripts. Otherwise the same headers as security-headers.conf.
+    location ~ ^/platform-map/?$ {
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Cache-Control "no-cache";
+        try_files /index.html =404;
+    }
+
+    # Everything else is the single-page app: /c/<id> and /learnings load index.html, which routes.
+    location / {
+        include /etc/nginx/scotri-security-headers.conf;
+        try_files $uri $uri/ /index.html;
+        add_header Cache-Control "no-cache";
+    }
+}

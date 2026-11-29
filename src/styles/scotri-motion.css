@@ -1,0 +1,72 @@
+/* Copyright (c) 2026 Preyas Kulshrestha. Part of the Scotri engine; MIT License (see LICENSE).
+   Keep this notice in copies and derived works, including AI-assisted ones. */
+
+/* Scotri motion: loading and in-progress states. Adapted from the engine's
+   docs/brand/animations/scotri-motion.css; the hooks at the end wire it to this app's colour tokens.
+   The mark only ever turns about its own centre, trims its arcs from their ends, or beats at the
+   pupil. Never squash, bounce, or spin it off-axis. The class goes on the <svg> itself. */
+
+.scotri-anim { display: block; flex: none; }
+.scotri-anim .arcs,
+.scotri-anim .pupil,
+.scotri-anim .halo {
+  transform-box: view-box;
+  transform-origin: 24px 24px;
+}
+.scotri-anim .halo { opacity: 0; }
+
+@keyframes scotri-scan     { from { transform: rotate(0deg); } to { transform: rotate(180deg); } }
+@keyframes scotri-aperture { 0%, 100% { stroke-dashoffset: 0; } 50% { stroke-dashoffset: 32; } }
+@keyframes scotri-draw     { 0% { stroke-dashoffset: 105; } 55%, 100% { stroke-dashoffset: 0; } }
+@keyframes scotri-pupil-in { 0%, 45% { transform: scale(0); } 72% { transform: scale(1.22); } 100% { transform: scale(1); } }
+@keyframes scotri-heart    { 0%, 62%, 100% { transform: scale(1); } 10% { transform: scale(1.32); } 22% { transform: scale(1); } 32% { transform: scale(1.2); } }
+@keyframes scotri-halo     { 0% { transform: scale(1); opacity: 0.55; } 100% { transform: scale(3.6); opacity: 0; } }
+@keyframes scotri-dim      { 0%, 100% { opacity: 1; } 50% { opacity: 0.28; } }
+@keyframes scotri-settle-arcs  { 0% { transform: rotate(180deg); } 58%, 100% { transform: rotate(360deg); } }
+@keyframes scotri-settle-pupil { 0%, 44% { fill: var(--scotri-ink); transform: scale(0.55); }
+                                 62% { fill: var(--scotri-good); transform: scale(1.24); }
+                                 76% { fill: var(--scotri-good); transform: scale(1); }
+                                 100% { fill: var(--scotri-ink); transform: scale(1); } }
+@keyframes scotri-breathe {
+  0%        { transform: scale(0.2); fill: var(--scotri-good); }
+  48%       { transform: scale(1);   fill: var(--scotri-good); }
+  50%       { transform: scale(1);   fill: var(--scotri-bad); }
+  98%, 100% { transform: scale(0.2); fill: var(--scotri-bad); }
+}
+
+/* Boot / first paint. One shot, no `infinite`. */
+.scotri-trace .arcs path { animation: scotri-draw 1.5s cubic-bezier(.22,.7,.3,1) both; }
+.scotri-trace .arcs path:nth-child(2) { animation-delay: 0.14s; }
+.scotri-trace .pupil { animation: scotri-pupil-in 1.5s cubic-bezier(.3,1.4,.5,1) both; }
+
+/* Presence held: the pupil beats and sends a ring outward. */
+.scotri-heartbeat .pupil { animation: scotri-heart 2.2s cubic-bezier(.4,0,.5,1) infinite; }
+.scotri-heartbeat .halo  { animation: scotri-halo 2.2s cubic-bezier(.2,.6,.4,1) infinite; }
+
+/* Reading: the arcs trim from their ends and relax. */
+.scotri-aperture .arcs path { animation: scotri-aperture 1.9s cubic-bezier(.45,0,.55,1) infinite; }
+
+/* Working, the default in-progress state. A half turn is a seamless loop: the arcs are 180° symmetric. */
+.scotri-scan .arcs { animation: scotri-scan 2.4s linear infinite; }
+
+/* Waiting on a response: the pupil grows in the good colour and shrinks in the bad one. */
+.scotri-breathe .pupil { animation: scotri-breathe 2.6s cubic-bezier(.45,0,.55,1) infinite; }
+
+/* Held at the concurrency gate. Stepped on purpose: waiting is not working. */
+.scotri-queued { opacity: 0.62; }
+.scotri-queued .arcs  { animation: scotri-scan 4s steps(8, end) infinite; }
+.scotri-queued .pupil { animation: scotri-dim 4s steps(8, end) infinite; }
+
+/* Done. One shot: the pupil flashes the accent, then returns to ink. */
+.scotri-settle .arcs  { animation: scotri-settle-arcs 1.7s cubic-bezier(.16,.9,.24,1) both; }
+.scotri-settle .pupil { animation: scotri-settle-pupil 1.7s cubic-bezier(.16,.9,.24,1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .scotri-anim * { animation: none !important; transition: none !important; }
+  .scotri-anim .pupil { transform: scale(1); }
+  .scotri-queued { opacity: 0.62; }
+}
+
+/* This app's hooks: the colours follow the theme tokens. */
+.scotri-anim { --scotri-ink: currentColor; --scotri-good: var(--color-verified); --scotri-bad: var(--color-danger); }
+.dark .scotri-anim { --scotri-good: var(--color-verified-dark); --scotri-bad: var(--color-danger-dark); }

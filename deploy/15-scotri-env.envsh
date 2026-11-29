@@ -1,0 +1,29 @@
+#!/bin/sh
+# Sourced by the nginx image's entrypoint (a .envsh file, so its exports reach the template step that
+# renders nginx.conf.template at 20-envsubst). SCOTRI_API_URL is the API's address inside the Container
+# Apps environment: scheme and host (and port), no path, e.g. https://<api-app>.internal.<environment
+# domain>, or http://<api-app> when the API's ingress allows insecure connections.
+#
+# No default : infra may name the API app anything, and a guessed name starts a UI whose every
+# API call fails while the UI itself looks healthy. An `exit` here stops the container with the reason.
+if [ -z "${SCOTRI_API_URL:-}" ]; then
+  echo "scotri-ui: SCOTRI_API_URL is not set. Set it to the Scotri API's address, e.g. https://<api-app>.internal.<environment domain>" >&2
+  exit 1
+fi
+# Trailing slashes off : proxy_pass with a variable sends any path in it in place of the
+# request's own, so "https://api/" would turn every /v1/... call into "/".
+while [ "${SCOTRI_API_URL%/}" != "$SCOTRI_API_URL" ]; do
+  SCOTRI_API_URL="${SCOTRI_API_URL%/}"
+done
+case "$SCOTRI_API_URL" in
+  http://?*|https://?*) ;;
+  *)
+    echo "scotri-ui: SCOTRI_API_URL must start with http:// or https:// and name a host (got '$SCOTRI_API_URL')" >&2
+    exit 1 ;;
+esac
+case "${SCOTRI_API_URL#*://}" in
+  */*|*\?*|*\#*|*" "*)
+    echo "scotri-ui: SCOTRI_API_URL is scheme and host only, with no path, query or space (got '$SCOTRI_API_URL')" >&2
+    exit 1 ;;
+esac
+export SCOTRI_API_URL

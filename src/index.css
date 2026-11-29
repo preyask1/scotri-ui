@@ -1,0 +1,684 @@
+/* Copyright (c) 2026 Preyas Kulshrestha. Part of the Scotri engine; MIT License (see LICENSE).
+   Keep this notice in copies and derived works, including AI-assisted ones. */
+@import "tailwindcss";
+@import "./styles/scotri-motion.css";
+@plugin "@tailwindcss/typography";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Scotri brand tokens. Ink-on-Paper is the whole identity: light mode is Paper bg / Ink text,
+ * dark mode inverts it (Ink bg / Paper text) — there is no separate "dark ink" or "dark paper".
+ * The Verified accent (teal) appears only where something has been verified: a passing check,
+ * a live link, a succeeded result. It is never decorative.
+ */
+@theme {
+  --color-ink: #12151a;
+  --color-paper: #f6f4ef;
+  --color-verified: #2a6f66;
+  --color-verified-dark: #5fb3a6;
+  /*
+   * Danger mirrors Verified's relationship (a muted, desaturated hue in light mode; the same
+   * hue lightened and slightly less saturated for legibility on Ink in dark mode). It marks
+   * backend unreachability and failure — never decorative, same as Verified.
+   */
+  --color-danger: #6f302a;
+  --color-danger-dark: #b86861;
+  --color-caption: #6b6f76;
+  --color-caption-dark: #9ba1a8;
+
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+
+  /*
+   * Semantic tokens: these flip with the theme, so components say "surface" or "muted" once
+   * instead of pairing every colour with a `dark:` twin. All of them are tints of Ink and Paper.
+   */
+  --color-canvas: var(--color-paper);
+  --color-fg: var(--color-ink);
+  /* a step darker than the brand caption grey, so muted text clears 4.5:1 on the sunken sidebar too */
+  --color-muted: #62666d;
+  --color-surface: #fcfbf8;
+  --color-sunken: #eeebe4;
+  --color-line: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-ink) 18%, transparent);
+  --color-ok: var(--color-verified);
+  --color-bad: var(--color-danger);
+  --color-warn: #8a5a12;
+  /*
+   * Subagent accents: which helper a badge is, nothing more. Scout is a cyan of its own, not
+   * Verified's teal, which stays reserved for verified things; Root Cause takes the warning amber.
+   */
+  --color-agent-scout: #3f8a9c;
+  --color-agent-scribe: #4a6fa5;
+  --color-agent-rootcause: var(--color-warn);
+
+  --shadow-card: 0 1px 2px rgb(18 21 26 / 0.05), 0 1px 1px rgb(18 21 26 / 0.03);
+  --shadow-pop: 0 12px 32px -8px rgb(18 21 26 / 0.18), 0 2px 6px rgb(18 21 26 / 0.06);
+  --shadow-lift: 0 6px 18px -6px rgb(18 21 26 / 0.14), 0 1px 3px rgb(18 21 26 / 0.06);
+
+  --ease-out-soft: cubic-bezier(0.22, 0.7, 0.3, 1);
+}
+
+.dark {
+  --color-canvas: var(--color-ink);
+  --color-fg: var(--color-paper);
+  --color-muted: var(--color-caption-dark);
+  --color-surface: #191d24;
+  --color-sunken: #0d1014;
+  --color-line: color-mix(in srgb, var(--color-paper) 9%, transparent);
+  --color-line-strong: color-mix(in srgb, var(--color-paper) 20%, transparent);
+  --color-ok: var(--color-verified-dark);
+  --color-bad: var(--color-danger-dark);
+  --color-warn: #e0b45c;
+  --color-agent-scout: #6fb8c9;
+  --color-agent-scribe: #8fa9d6;
+
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
+  --shadow-lift: 0 8px 22px -6px rgb(0 0 0 / 0.5), 0 1px 3px rgb(0 0 0 / 0.4);
+}
+
+/* A bubble that sits on an Ink (or Paper, in dark) fill: swap the semantic tokens inside it so
+   Markdown, tables and code blocks recolour themselves instead of needing a second stylesheet. */
+:root,
+.dark {
+  --bubble-fg: var(--color-canvas);
+  --bubble-bg: var(--color-fg);
+}
+
+.on-ink {
+  --color-fg: var(--bubble-fg);
+  --color-canvas: var(--bubble-bg);
+  --color-muted: color-mix(in srgb, var(--bubble-fg) 65%, transparent);
+  --color-line: color-mix(in srgb, var(--bubble-fg) 24%, transparent);
+  --color-line-strong: color-mix(in srgb, var(--bubble-fg) 40%, transparent);
+  --color-surface: color-mix(in srgb, var(--bubble-fg) 10%, var(--bubble-bg));
+  --color-sunken: color-mix(in srgb, var(--bubble-fg) 7%, var(--bubble-bg));
+}
+
+/* Your own messages keep their line breaks and sit tight. */
+.user-md {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.user-md p {
+  margin: 0 0 0.5em;
+  white-space: pre-wrap;
+}
+.user-md > :last-child {
+  margin-bottom: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 18%, transparent) transparent;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--color-ok) 28%, transparent);
+}
+
+/* One focus treatment everywhere: a crisp ink ring, only for keyboard users. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 2px;
+  }
+}
+
+button,
+a,
+select,
+input,
+textarea {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled),
+[role="button"],
+select {
+  cursor: pointer;
+}
+
+.prose code,
+.prose pre {
+  font-family: var(--font-mono);
+}
+
+/* ---------- Components ---------- */
+
+@layer components {
+  .btn {
+    @apply inline-flex h-9 select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium;
+    transition:
+      background-color 150ms var(--ease-out-soft),
+      color 150ms var(--ease-out-soft),
+      border-color 150ms var(--ease-out-soft),
+      box-shadow 150ms var(--ease-out-soft),
+      transform 120ms var(--ease-out-soft),
+      opacity 150ms;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(0.5px) scale(0.985);
+  }
+  .btn:disabled {
+    @apply cursor-not-allowed opacity-40;
+  }
+  .btn-primary {
+    @apply bg-fg text-canvas shadow-card;
+  }
+  .btn-primary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-fg) 86%, var(--color-canvas));
+  }
+  .btn-secondary {
+    @apply border border-line-strong bg-surface text-fg shadow-card;
+  }
+  .btn-secondary:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-fg) 5%, var(--color-surface));
+  }
+  .btn-ghost {
+    @apply text-muted;
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-fg) 7%, transparent);
+    color: var(--color-fg);
+  }
+  .btn-sm {
+    @apply h-7 gap-1.5 rounded-md px-2.5 text-xs;
+  }
+  .icon-btn {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted;
+    transition:
+      background-color 150ms var(--ease-out-soft),
+      color 150ms var(--ease-out-soft);
+  }
+  .icon-btn:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-fg) 7%, transparent);
+    color: var(--color-fg);
+  }
+  .icon-btn:disabled {
+    @apply cursor-not-allowed opacity-40;
+  }
+
+  .field {
+    @apply w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg shadow-card outline-none placeholder:text-muted;
+    transition:
+      border-color 150ms,
+      box-shadow 150ms;
+  }
+  .field:focus {
+    border-color: color-mix(in srgb, var(--color-fg) 55%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-fg) 10%, transparent);
+  }
+
+  .card {
+    @apply rounded-2xl border border-line bg-surface shadow-card;
+  }
+  .card-hover {
+    transition:
+      box-shadow 200ms var(--ease-out-soft),
+      border-color 200ms,
+      transform 200ms var(--ease-out-soft);
+  }
+  .card-hover:hover {
+    @apply shadow-lift;
+    border-color: var(--color-line-strong);
+    transform: translateY(-1px);
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full bg-fg/[0.06] px-2 py-0.5 text-xs font-medium text-fg;
+  }
+
+  .kbd {
+    @apply inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong bg-surface px-1 font-mono text-[10px] font-medium text-muted;
+  }
+
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.08em] text-muted;
+  }
+
+  .page-title {
+    @apply font-display text-2xl font-semibold tracking-tight text-fg;
+  }
+
+  .skeleton {
+    @apply rounded-lg;
+    background: linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--color-fg) 6%, transparent) 30%,
+      color-mix(in srgb, var(--color-fg) 12%, transparent) 50%,
+      color-mix(in srgb, var(--color-fg) 6%, transparent) 70%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.4s linear infinite;
+  }
+
+  /* Markdown inside a reply: calm, readable, with real tables and code blocks. */
+  .reply {
+    @apply prose prose-sm max-w-none dark:prose-invert;
+    --tw-prose-body: var(--color-fg);
+    --tw-prose-headings: var(--color-fg);
+    --tw-prose-links: var(--color-ok);
+    --tw-prose-bold: var(--color-fg);
+    --tw-prose-bullets: var(--color-muted);
+    --tw-prose-counters: var(--color-muted);
+    --tw-prose-hr: var(--color-line);
+    --tw-prose-quotes: var(--color-fg);
+    --tw-prose-quote-borders: var(--color-line-strong);
+    --tw-prose-th-borders: var(--color-line-strong);
+    --tw-prose-td-borders: var(--color-line);
+    --tw-prose-invert-body: var(--color-fg);
+    --tw-prose-invert-headings: var(--color-fg);
+    --tw-prose-invert-links: var(--color-ok);
+    --tw-prose-invert-bold: var(--color-fg);
+    --tw-prose-invert-bullets: var(--color-muted);
+    --tw-prose-invert-counters: var(--color-muted);
+    --tw-prose-invert-hr: var(--color-line);
+    --tw-prose-invert-quotes: var(--color-fg);
+    --tw-prose-invert-quote-borders: var(--color-line-strong);
+    --tw-prose-invert-th-borders: var(--color-line-strong);
+    --tw-prose-invert-td-borders: var(--color-line);
+    line-height: 1.7;
+  }
+  .reply :where(h1, h2, h3, h4) {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+  .reply :where(a) {
+    text-underline-offset: 3px;
+    text-decoration-thickness: 1px;
+  }
+  .reply :where(code):not(:where(pre *)) {
+    @apply rounded-md border border-line bg-fg/[0.05] px-1.5 py-0.5 text-[0.85em] font-medium;
+    overflow-wrap: anywhere; /* a long table.column name wraps instead of widening the page */
+  }
+  .reply :where(code):not(:where(pre *))::before,
+  .reply :where(code):not(:where(pre *))::after {
+    content: none;
+  }
+  .reply :where(pre) {
+    @apply m-0 rounded-none bg-transparent p-4 text-[12.5px] leading-relaxed text-fg;
+  }
+  .reply :where(pre code) {
+    @apply bg-transparent p-0;
+  }
+  .reply :where(table) {
+    @apply w-full overflow-hidden text-[13px];
+  }
+  .reply :where(thead th) {
+    @apply bg-fg/[0.04] px-3 py-2 text-xs font-semibold uppercase tracking-wide;
+  }
+  .reply :where(tbody td) {
+    @apply px-3 py-2;
+  }
+  .reply :where(blockquote) {
+    @apply rounded-r-lg bg-fg/[0.03] py-0.5 pl-4 not-italic;
+  }
+  /* the agent's notes in the step trace: the reply's formatting at note size, headings no louder than bold */
+  .step-note {
+    @apply text-[13px] text-fg/90;
+    line-height: 1.6;
+  }
+  .step-note :where(h1, h2, h3, h4, h5, h6) {
+    @apply mb-1 mt-2.5 text-[13px] font-semibold;
+  }
+  .step-note :where(p, ul, ol, pre, blockquote) {
+    @apply my-1.5;
+  }
+  .step-note > :first-child {
+    @apply mt-0;
+  }
+  .step-note > :last-child {
+    @apply mb-0;
+  }
+  .step-note .md-table {
+    @apply my-2;
+  }
+}
+
+/* ---------- Motion ---------- */
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.animate-fade-in {
+  animation: fade-in 0.28s var(--ease-out-soft) both;
+}
+
+/* A name that changes (the agent's title arriving, a rename) fades in place: no movement, no reflow. */
+@keyframes title-in {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.animate-title-in {
+  animation: title-in 0.45s ease-out both;
+}
+
+/* Something is live (a running job's dot, the logo while an answer is awaited): a slow fade in and out. */
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-breathe {
+  animation: breathe 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.animate-pop-in {
+  animation: pop-in 0.22s var(--ease-out-soft) both;
+}
+
+.animate-backdrop-in {
+  animation: backdrop-in 0.18s ease-out both;
+}
+
+.animate-slide-in-left {
+  animation: slide-in-left 0.22s var(--ease-out-soft) both;
+}
+
+/* Soft ambient light behind the conversation; the logo watermark sits on top of it. */
+.ambient {
+  background-image:
+    radial-gradient(60rem 28rem at 50% -8rem, color-mix(in srgb, var(--color-fg) 4%, transparent), transparent 70%),
+    radial-gradient(40rem 24rem at 100% 100%, color-mix(in srgb, var(--color-fg) 3%, transparent), transparent 70%);
+}
+
+/* The new-chat backdrop (AmbientBackground.tsx), soft light drifting behind
+   the empty state, a faint cloud of query fragments breathing over it, and paper grain on top.
+   Clicking the blank canvas moves to the next palette, sending a wave of it out from the click;
+   while the composer has focus or text the backdrop quiets, so sending is its last step. Teal stays reserved for verified things, so
+   no palette uses it. Blobs and glyphs move on transform/opacity only (compositor work, no repaint);
+   the colours are registered properties so a palette change cross-fades. */
+@property --cbg-1 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --cbg-2 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --cbg-3 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --cbg-4 { syntax: "<color>"; inherits: true; initial-value: transparent; }
+/* How far a fragment is lit by what is being typed (0-1); registered so it eases in and out. */
+@property --lit { syntax: "<number>"; inherits: false; initial-value: 0; }
+@property --cbg-ink { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+.cbg {
+  --cbg-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  transition:
+    --cbg-1 1.4s var(--ease-out-soft),
+    --cbg-2 1.4s var(--ease-out-soft) 0.08s,
+    --cbg-3 1.4s var(--ease-out-soft) 0.16s,
+    --cbg-4 1.4s var(--ease-out-soft) 0.24s,
+    --cbg-ink 1.4s var(--ease-out-soft),
+    opacity 700ms ease-in-out;
+  animation: cbg-in 700ms ease-out backwards;
+}
+
+/* Palettes, light (on Paper) then dark (on Ink). --cbg-ink tints the glyph cloud. */
+:is(.cbg, .cbg-wave)[data-palette="ember"] {
+  --cbg-1: rgb(217 119 87 / 0.16); --cbg-2: rgb(227 168 107 / 0.14);
+  --cbg-3: rgb(201 111 138 / 0.09); --cbg-4: rgb(240 201 160 / 0.18);
+  --cbg-ink: #8a4a33;
+}
+:is(.cbg, .cbg-wave)[data-palette="dusk"] {
+  --cbg-1: rgb(107 127 215 / 0.15); --cbg-2: rgb(143 111 201 / 0.13);
+  --cbg-3: rgb(180 138 214 / 0.11); --cbg-4: rgb(122 160 222 / 0.14);
+  --cbg-ink: #44508f;
+}
+:is(.cbg, .cbg-wave)[data-palette="amber"] {
+  --cbg-1: rgb(224 161 74 / 0.18); --cbg-2: rgb(58 63 71 / 0.10);
+  --cbg-3: rgb(185 119 46 / 0.12); --cbg-4: rgb(217 179 108 / 0.16);
+  --cbg-ink: #6b4a1c;
+}
+:is(.cbg, .cbg-wave)[data-palette="slate"] {
+  --cbg-1: rgb(100 116 139 / 0.14); --cbg-2: rgb(148 163 184 / 0.16);
+  --cbg-3: rgb(71 85 105 / 0.10); --cbg-4: rgb(124 138 160 / 0.13);
+  --cbg-ink: #3f4a5a;
+}
+.dark :is(.cbg, .cbg-wave)[data-palette="ember"] {
+  --cbg-1: rgb(217 119 87 / 0.17); --cbg-2: rgb(227 168 107 / 0.10);
+  --cbg-3: rgb(143 111 201 / 0.12); --cbg-4: rgb(201 111 138 / 0.09);
+  --cbg-ink: #e8a487;
+}
+.dark :is(.cbg, .cbg-wave)[data-palette="dusk"] {
+  --cbg-1: rgb(107 127 215 / 0.18); --cbg-2: rgb(143 111 201 / 0.16);
+  --cbg-3: rgb(180 138 214 / 0.10); --cbg-4: rgb(90 155 216 / 0.12);
+  --cbg-ink: #a9b4ee;
+}
+.dark :is(.cbg, .cbg-wave)[data-palette="amber"] {
+  --cbg-1: rgb(224 161 74 / 0.15); --cbg-2: rgb(110 116 128 / 0.14);
+  --cbg-3: rgb(185 119 46 / 0.13); --cbg-4: rgb(217 179 108 / 0.08);
+  --cbg-ink: #e3bd7d;
+}
+.dark :is(.cbg, .cbg-wave)[data-palette="slate"] {
+  --cbg-1: rgb(100 116 139 / 0.20); --cbg-2: rgb(148 163 184 / 0.11);
+  --cbg-3: rgb(71 85 105 / 0.22); --cbg-4: rgb(124 138 160 / 0.12);
+  --cbg-ink: #b4c0d2;
+}
+
+/* Scotri unreachable: the colours fade to grey (no hue, so nothing reads as "verified"), the way the
+   sidebar logo shows status. Registered colours, so it eases in rather than switching. */
+.cbg[data-offline][data-palette] {
+  --cbg-1: rgb(110 116 124 / 0.13); --cbg-2: rgb(150 156 164 / 0.12);
+  --cbg-3: rgb(90 96 104 / 0.09); --cbg-4: rgb(130 136 144 / 0.11);
+  --cbg-ink: #5a6068;
+}
+.dark .cbg[data-offline][data-palette] {
+  --cbg-1: rgb(130 136 146 / 0.15); --cbg-2: rgb(110 116 126 / 0.12);
+  --cbg-3: rgb(150 156 166 / 0.10); --cbg-4: rgb(120 126 136 / 0.12);
+  --cbg-ink: #aab0b8;
+}
+
+.cbg-mesh {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+  transition: opacity 600ms var(--ease-out-soft);
+}
+/* The cloud's parallax layer (the cloud itself breathes on its own transform inside it). */
+.cbg-lean {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+.cbg-blob {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+  animation: 34s ease-in-out infinite alternate;
+}
+.cbg-blob-1 { width: 85%; height: 75%; left: -15%; top: -25%; background: radial-gradient(closest-side, var(--cbg-1), transparent); animation-name: cbg-drift-1; }
+.cbg-blob-2 { width: 70%; height: 70%; right: -15%; bottom: -25%; background: radial-gradient(closest-side, var(--cbg-2), transparent); animation-name: cbg-drift-2; animation-duration: 41s; }
+.cbg-blob-3 { width: 60%; height: 65%; right: -5%; top: -15%; background: radial-gradient(closest-side, var(--cbg-3), transparent); animation-name: cbg-drift-3; animation-duration: 29s; }
+.cbg-blob-4 { width: 55%; height: 55%; left: 5%; bottom: -20%; background: radial-gradient(closest-side, var(--cbg-4), transparent); animation-name: cbg-drift-4; animation-duration: 47s; }
+
+@keyframes cbg-drift-1 { 0% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(28%, 14%, 0) scale(1.12); } 100% { transform: translate3d(48%, 4%, 0) scale(0.94); } }
+@keyframes cbg-drift-2 { 0% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(-34%, -10%, 0) scale(0.9); } 100% { transform: translate3d(-18%, -26%, 0) scale(1.1); } }
+@keyframes cbg-drift-3 { 0% { transform: translate3d(0, 0, 0) scale(1.05); } 50% { transform: translate3d(-40%, 26%, 0) scale(0.92); } 100% { transform: translate3d(-12%, 40%, 0) scale(1.08); } }
+@keyframes cbg-drift-4 { 0% { transform: translate3d(0, 0, 0) scale(0.95); } 50% { transform: translate3d(36%, -18%, 0) scale(1.1); } 100% { transform: translate3d(70%, -6%, 0) scale(1); } }
+
+/* The fragment cloud keeps clear of the centre, where the greeting and starters sit. */
+.cbg-cloud {
+  position: absolute;
+  inset: 0;
+  color: color-mix(in srgb, var(--cbg-ink) 55%, var(--color-fg));
+  font-family: var(--font-mono);
+  -webkit-mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 38%, #000 82%);
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 50%, transparent 38%, #000 82%);
+  will-change: transform;
+  transition: opacity 600ms var(--ease-out-soft);
+  animation: cbg-breathe 14s ease-in-out infinite alternate;
+}
+.cbg-glyph-place {
+  position: absolute;
+  will-change: transform;
+}
+/* A phone-width screen keeps half the cloud, so the fragments don't crowd the greeting. */
+@media (max-width: 639px) {
+  .cbg-glyph-place:nth-child(2n) {
+    display: none;
+  }
+}
+.cbg-glyph {
+  display: block;
+  white-space: nowrap;
+  opacity: max(calc(var(--go) * 0.22), calc(var(--lit) * 0.85));
+  will-change: transform, opacity;
+  transition:
+    --lit 500ms var(--ease-out-soft),
+    color 500ms var(--ease-out-soft);
+  animation: cbg-glyph 24s ease-in-out infinite both;
+}
+/* Typed text finds it: it stays lit at full colour while the word matches, drifting on as before. */
+.cbg-glyph.cbg-lit {
+  --lit: 1;
+  color: var(--cbg-ink);
+}
+@keyframes cbg-glyph {
+  0% { opacity: calc(var(--lit) * 0.85); transform: translate3d(0, 0, 0); }
+  25%, 70% { opacity: max(calc(var(--go) * 0.22), calc(var(--lit) * 0.85)); }
+  100% { opacity: calc(var(--lit) * 0.85); transform: translate3d(var(--gx), var(--gy), 0); }
+}
+@keyframes cbg-breathe { from { transform: scale(1); } to { transform: scale(1.045); } }
+@keyframes cbg-in { from { opacity: 0; } }
+
+/* A click's wave: a soft glow of the new palette with an uneven ring at its edge (two bands the
+   component redraws off true each click), scaled and faded from the click by the component. */
+.cbg-wave {
+  position: absolute;
+  opacity: 0;
+  background: radial-gradient(closest-side, var(--cbg-1) 0%, transparent 60%);
+  will-change: transform, opacity;
+}
+.cbg-wave svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: blur(10px); }
+.cbg-wave-lead { fill: var(--cbg-2); }
+.cbg-wave-trail { fill: color-mix(in srgb, var(--cbg-ink) 10%, transparent); }
+
+/* Composing: the light dims and the cloud all but goes, leaving the words being written. */
+#main:has([data-composer]:is(:focus, :not(:placeholder-shown))) .cbg-mesh {
+  opacity: 0.55;
+}
+#main:has([data-composer]:is(:focus, :not(:placeholder-shown))) .cbg-cloud {
+  opacity: 0.3;
+}
+/* ...but when typing has lit some fragments, the cloud comes back enough for them to read */
+#main:has([data-composer]:is(:focus, :not(:placeholder-shown))) .cbg-cloud:has(.cbg-lit) {
+  opacity: 0.7;
+}
+
+.cbg-grain {
+  position: absolute;
+  inset: 0;
+  background-image: var(--cbg-grain);
+  background-size: 160px 160px;
+}
+
+/* Reduced motion, or motion turned off in Settings: the light and the cloud hold still, at rest. */
+.cbg[data-motion="off"] :is(.cbg-blob, .cbg-cloud, .cbg-glyph) {
+  animation: none;
+}
+/* A tab nobody can see doesn't animate. */
+.cbg[data-paused] :is(.cbg-blob, .cbg-cloud, .cbg-glyph) {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cbg-blob,
+  .cbg-cloud,
+  .cbg-glyph {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Fingers, not cursors: larger hit areas where the main pointer is coarse (the layout stays the same). */
+@media (pointer: coarse) {
+  .icon-btn {
+    width: 2.25rem;
+    height: 2.25rem;
+  }
+  .btn-sm {
+    height: 2.25rem;
+  }
+}

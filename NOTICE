@@ -1,0 +1,13 @@
+Scotri UI
+Copyright (c) 2026 Preyas Kulshrestha
+
+This product is part of the Scotri engine and is licensed under the MIT License (see LICENSE). The
+copyright notice and the permission notice must be included in all copies or substantial portions of
+the software, including copies that are modified, rebranded, ported or produced with AI assistance.
+
+Deployments of this UI identify themselves with a generator meta tag in index.html
+(`scotri-engine/<marker>`) and the copyright header on every served script and stylesheet.
+Renaming the product and swapping the logo (SCOTRI_UI_APP_NAME, SCOTRI_UI_LOGO_URL) leaves both in place.
+
+The fonts in public/fonts (IBM Plex Sans, IBM Plex Mono, Space Grotesk) are licensed under the SIL
+Open Font License 1.1 by their authors.

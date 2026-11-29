@@ -1,0 +1,15 @@
+# Never in the image: dependencies (rebuilt in the image), local builds, and .env.local, which holds
+# the dev auth token and would otherwise be baked into the bundle.
+node_modules
+dist
+.env*
+!.env.local.example
+.git
+.claude
+*.log
+services/tests
+coverage
+.vite
+*.tsbuildinfo
+.eslintcache
+docs
